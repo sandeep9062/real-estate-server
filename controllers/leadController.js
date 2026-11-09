@@ -304,8 +304,13 @@ export const deleteLead = asyncHandler(async (req, res) => {
     });
   }
 
-  // Ownership check — only the agent the lead is assigned to may delete it.
-  if (!lead.agentId || String(lead.agentId) !== String(req.user._id)) {
+  // Ownership check — agents may only delete their own leads, but admins
+  // can delete any lead across the platform (admin dashboard).
+  const isAdmin = req.user.role === "admin";
+  if (
+    !isAdmin &&
+    (!lead.agentId || String(lead.agentId) !== String(req.user._id))
+  ) {
     return res.status(403).json({
       success: false,
       message: "Access denied. You don't own this lead.",
