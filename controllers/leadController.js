@@ -84,8 +84,12 @@ export const createLead = asyncHandler(async (req, res) => {
  * @query   status, propertyId, sortBy (default lastActivityAt), sortOrder (desc|asc)
  */
 export const getLeads = asyncHandler(async (req, res) => {
-  const { status, propertyId, sortBy = "lastActivityAt", sortOrder = "desc" } =
-    req.query || {};
+  const {
+    status,
+    propertyId,
+    sortBy = "lastActivityAt",
+    sortOrder = "desc",
+  } = req.query || {};
 
   const query = { agentId: req.user._id };
 
@@ -282,6 +286,38 @@ export const updateLead = asyncHandler(async (req, res) => {
   res.json({ success: true, data: lead.toJSON() });
 });
 
+export const deleteLead = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+
+  if (!mongoose.isValidObjectId(id)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid lead id",
+    });
+  }
+
+  const lead = await Lead.findById(id);
+  if (!lead) {
+    return res.status(404).json({
+      success: false,
+      message: "Lead not found",
+    });
+  }
+
+  // Ownership check — only the agent the lead is assigned to may delete it.
+  if (!lead.agentId || String(lead.agentId) !== String(req.user._id)) {
+    return res.status(403).json({
+      success: false,
+      message: "Access denied. You don't own this lead.",
+      code: "FORBIDDEN",
+    });
+  }
+
+  await lead.deleteOne();
+
+  res.json({ success: true, message: "Lead deleted" });
+});
+
 /**
  * @desc    Simple stats for the authenticated agent/landlord
  * @route   GET /api/leads/stats
@@ -312,7 +348,8 @@ export const getLeadStats = asyncHandler(async (req, res) => {
     byStatus[s] = 0;
   });
   statusRows.forEach((row) => {
-    if (row._id !== null && row._id !== undefined) byStatus[row._id] = row.count;
+    if (row._id !== null && row._id !== undefined)
+      byStatus[row._id] = row.count;
   });
 
   const conversionRate = total > 0 ? (closed / total) * 100 : 0;

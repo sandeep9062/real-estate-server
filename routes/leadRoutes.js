@@ -6,9 +6,11 @@ import {
   updateLead,
   getLeadStats,
   getAllLeads,
+  deleteLead,
 } from "../controllers/leadController.js";
 import {
   protect,
+  checkAdmin,
   optionalAuth,
   requireRole,
 } from "../middlewares/authMiddleware.js";
@@ -58,5 +60,7 @@ router.patch(
   requireRole(["agent", "landlord", "admin"]),
   updateLead,
 );
+
+router.delete("/:id", protect, checkAdmin, deleteLead);
 
 export default router;
