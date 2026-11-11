@@ -474,14 +474,17 @@ const updateJournal = asyncHandler(async (req, res) => {
   }
 
   if (parsedAuthor) {
+    // journal.author is guaranteed to be a plain object here (coerced above),
+    // so direct property assignment is safe and avoids Mongoose's nested-path
+    // setter ever complaining about setting .name/.role on a string primitive.
     if (nonEmptyString(parsedAuthor.name))
-      journal.set("author.name", nonEmptyString(parsedAuthor.name));
+      journal.author.name = nonEmptyString(parsedAuthor.name);
     if (parsedAuthor.role !== undefined)
-      journal.set("author.role", nonEmptyString(parsedAuthor.role) || "");
+      journal.author.role = nonEmptyString(parsedAuthor.role) || "";
   }
-  if (authorAvatar) journal.set("author.avatar", authorAvatar);
+  if (authorAvatar) journal.author.avatar = authorAvatar;
   if (removeAuthorAvatar === true || removeAuthorAvatar === "true")
-    journal.set("author.avatar", "");
+    journal.author.avatar = "";
   const w = toNumber(coverImageWidth);
   const h = toNumber(coverImageHeight);
   if (w !== undefined) journal.coverImageWidth = w;
