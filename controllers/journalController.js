@@ -112,6 +112,23 @@ function clampPagination(query, defaultLimit) {
   return { page, limit };
 }
 
+// Legacy fix: some old documents store `author` as a plain string
+// (e.g. "PropertyBulbul Editorial"). The schema defines `author` as a nested
+// object, so Mongoose cannot set `author.name` on those docs and throws
+// "Cannot create property 'name' on string ...". Convert such a doc to
+// { name: <old string> } at the raw MongoDB level (bypassing Mongoose
+// casting). No-op for documents that are already objects.
+// Requires MongoDB 4.2+ (pipeline-style update).
+async function migrateLegacyAuthor(id) {
+  await Journal.collection.updateOne(
+    {
+      _id: new mongoose.Types.ObjectId(id),
+      author: { $type: "string" },
+    },
+    [{ $set: { author: { name: "$author" } } }],
+  );
+}
+
 // @desc    Create new journal post
 // @route   POST /api/journals
 // @access  Private/Admin
@@ -400,6 +417,16 @@ const updateJournal = asyncHandler(async (req, res) => {
     return res.json(toggled);
   }
 
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    res.status(400);
+    throw new Error("Invalid journal id");
+  }
+
+  // Convert a legacy string `author` to { name } in the DB BEFORE loading the
+  // document, so Mongoose never sees a string where the schema expects an
+  // object (this was causing the 500 "Cannot create property 'name' on string").
+  await migrateLegacyAuthor(req.params.id);
+
   const journal = await Journal.findById(req.params.id);
 
   if (!journal) {
@@ -460,23 +487,12 @@ const updateJournal = asyncHandler(async (req, res) => {
   if (tags !== undefined) journal.tags = parseKeywordsValue(tags);
   if (relatedSlugs !== undefined)
     journal.relatedSlugs = parseKeywordsValue(relatedSlugs);
-  // FIX: set author fields individually. Spreading a Mongoose nested path
-  // (`{ ...journal.author }`) copies internals, not the plain values.
-  //
-  // Legacy documents may store `author` as a plain string (e.g. an old author
-  // name such as "PropertyBulbul Editorial"). Coerce it to an object BEFORE any
-  // `author.*` nested set, otherwise Mongoose throws
-  // "Cannot create property 'name' on string '<value>'" and the update 500s.
-  if (typeof journal.author === "string") {
-    journal.author = { name: journal.author || undefined };
-  } else if (!journal.author) {
-    journal.author = {};
-  }
+
+  // Author: legacy string authors were converted to an object above, so
+  // nested sets are safe. Guard for a missing author just in case.
+  if (!journal.author) journal.author = {};
 
   if (parsedAuthor) {
-    // journal.author is guaranteed to be a plain object here (coerced above),
-    // so direct property assignment is safe and avoids Mongoose's nested-path
-    // setter ever complaining about setting .name/.role on a string primitive.
     if (nonEmptyString(parsedAuthor.name))
       journal.author.name = nonEmptyString(parsedAuthor.name);
     if (parsedAuthor.role !== undefined)
@@ -485,6 +501,7 @@ const updateJournal = asyncHandler(async (req, res) => {
   if (authorAvatar) journal.author.avatar = authorAvatar;
   if (removeAuthorAvatar === true || removeAuthorAvatar === "true")
     journal.author.avatar = "";
+
   const w = toNumber(coverImageWidth);
   const h = toNumber(coverImageHeight);
   if (w !== undefined) journal.coverImageWidth = w;
