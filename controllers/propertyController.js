@@ -150,6 +150,30 @@ export const getPropertyBrochure = asyncHandler(async (req, res) => {
 // @desc    Create a property
 // @route   POST /api/properties
 // @access  Private
+// Best-effort ISR revalidation. `POST /api/revalidate` is the only place where
+// the server-only `revalidatePath`/`revalidateTag` can run — they cannot
+// execute inside this Express process. The backend calls this after a
+// property create/update/delete, which then revalidates the Next.js app's
+// property pages, the sitemap, and the "properties" ISR tag. Never blocks
+// the admin response.
+function revalidateProperty({ action, slug }) {
+  const nextJsAppUrl =
+    process.env.NEXTJS_APP_URL ||
+    process.env.NEXT_PUBLIC_URL ||
+    "https://www.propertybulbul.com";
+  // Fire-and-forget; never throws into the request handler.
+  fetch(`${nextJsAppUrl}/api/revalidate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-admin-secret": process.env.ADMIN_REVALIDATE_SECRET || "",
+    },
+    body: JSON.stringify({ type: "property", action, slug }),
+  }).catch((err) => {
+    console.warn("Property revalidation failed:", err?.message || err);
+  });
+}
+
 const createProperty = asyncHandler(async (req, res) => {
   const {
     title,
@@ -294,6 +318,8 @@ const createProperty = asyncHandler(async (req, res) => {
   }
 
   const createdProperty = await property.save();
+  // Best-effort: tell the Next.js app to revalidate the new property and sitemap.
+  revalidateProperty({ action: "create", slug: createdProperty.slug });
 
   try {
     await User.findByIdAndUpdate(
@@ -882,6 +908,8 @@ const updateProperty = asyncHandler(async (req, res) => {
   }
 
   const updatedProperty = await property.save();
+  // Best-effort: tell the Next.js app to revalidate the updated property and sitemap.
+  revalidateProperty({ action: "update", slug: updatedProperty.slug });
   res.json(updatedProperty);
 });
 
@@ -949,6 +977,10 @@ const deleteProperty = asyncHandler(async (req, res) => {
 
     await session.commitTransaction();
     session.endSession();
+
+    // Best-effort: tell the Next.js app to revalidate the deleted property and sitemap.
+    // Only fires after the transaction commits successfully.
+    revalidateProperty({ action: "delete", slug: property.slug });
 
     res.json({
       success: true,

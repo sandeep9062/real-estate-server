@@ -340,6 +340,24 @@ function extractPropertyPayload(req) {
 // @desc    Admin: create a property with ANY field from the Property model
 // @route   POST /api/admin/properties
 // @access  Private (Admin only)
+// Best-effort ISR revalidation for admin property writes.
+function revalidateProperty({ action, slug }) {
+  const nextJsAppUrl =
+    process.env.NEXTJS_APP_URL ||
+    process.env.NEXT_PUBLIC_URL ||
+    "https://www.propertybulbul.com";
+  fetch(`${nextJsAppUrl}/api/revalidate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-admin-secret": process.env.ADMIN_REVALIDATE_SECRET || "",
+    },
+    body: JSON.stringify({ type: "property", action, slug }),
+  }).catch((err) => {
+    console.warn("Property revalidation failed:", err?.message || err);
+  });
+}
+
 export const adminCreateProperty = asyncHandler(async (req, res) => {
   const payload = extractPropertyPayload(req);
 
@@ -378,6 +396,8 @@ export const adminCreateProperty = asyncHandler(async (req, res) => {
   });
 
   const createdProperty = await property.save();
+  // Best-effort: tell the Next.js app to revalidate the new property and sitemap.
+  revalidateProperty({ action: "create", slug: createdProperty.slug });
 
   // Link to owner's ownedProperties (best effort)
   try {
@@ -438,6 +458,8 @@ export const adminUpdateProperty = asyncHandler(async (req, res) => {
   }
 
   const updatedProperty = await property.save();
+  // Best-effort: tell the Next.js app to revalidate the updated property and sitemap.
+  revalidateProperty({ action: "update", slug: updatedProperty.slug });
   res.json(updatedProperty);
 });
 
