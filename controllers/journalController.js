@@ -151,9 +151,17 @@ function revalidateJournal({ action, slug }) {
       "x-admin-secret": process.env.ADMIN_REVALIDATE_SECRET || "",
     },
     body: JSON.stringify({ action, slug }),
-  }).catch((err) => {
-    console.warn("Journal revalidation failed:", err?.message || err);
-  });
+  })
+    .then((res) => {
+      if (!res.ok) {
+        console.warn(
+          `Journal revalidation failed: ${res.status} ${res.statusText} for ${action} "${slug}" (check ADMIN_REVALIDATE_SECRET on the Next.js app)`,
+        );
+      }
+    })
+    .catch((err) => {
+      console.warn("Journal revalidation failed:", err?.message || err);
+    });
 }
 
 const createJournal = asyncHandler(async (req, res) => {
@@ -433,6 +441,9 @@ const updateJournal = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Journal post not found");
   }
+  // Remember the slug before any mutation so we can purge the old slug's
+  // caches when the slug itself is changed (see revalidation below).
+  const previousSlug = journal.slug;
 
   if (title !== undefined && String(title).trim()) {
     const trimmedTitle = String(title).trim();
@@ -523,8 +534,13 @@ const updateJournal = asyncHandler(async (req, res) => {
     // validateModifiedOnly: only validate fields actually changed, so legacy
     // data in untouched fields doesn't cause a 500.
     const updatedJournal = await journal.save({ validateModifiedOnly: true });
-    // Best-effort: tell the Next.js app to revalidate the updated journal.
+    // Best-effort: revalidate the new slug. When the slug itself was changed,
+    // also revalidate the previous slug so the sitemap and any per-slug caches
+    // drop the old URL and pick up the new one on the next request.
     revalidateJournal({ action: "update", slug: updatedJournal.slug });
+    if (updatedJournal.slug !== previousSlug) {
+      revalidateJournal({ action: "update", slug: previousSlug });
+    }
     res.json(updatedJournal);
   } catch (err) {
     if (err && err.code === 11000) {
