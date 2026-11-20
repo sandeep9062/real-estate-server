@@ -169,7 +169,15 @@ function revalidateProperty({ action, slug }) {
       "x-admin-secret": process.env.ADMIN_REVALIDATE_SECRET || "",
     },
     body: JSON.stringify({ type: "property", action, slug }),
-  }).catch((err) => {
+  })
+    .then((res) => {
+      if (!res.ok) {
+        console.warn(
+          `Property revalidation failed: ${res.status} ${res.statusText} for ${action} "${slug}" (check ADMIN_REVALIDATE_SECRET on the Next.js app)`,
+        );
+      }
+    })
+    .catch((err) => {
     console.warn("Property revalidation failed:", err?.message || err);
   });
 }
