@@ -2,7 +2,7 @@
  * Normalizes AI magic-fill JSON into shapes the listing UI and API expect.
  */
 
-const DEAL = ["Rent", "Sale"];
+const DEAL = ["Rent", "Lease", "Sale"];
 const TYPE = ["Residential", "Commercial", "Industrial", "Agricultural"];
 const PROPERTY_CATEGORIES = [
   "Apartment/Flat",
@@ -348,6 +348,8 @@ export function normalizeMagicFillPayload(raw, sourceText = "") {
     securityDeposit: toOptPositiveNumber(raw.securityDeposit),
     lockInMonths: toOptPositiveNumber(raw.lockInMonths),
     noticePeriodDays: toOptPositiveNumber(raw.noticePeriodDays),
+    leaseTermMonths: toOptPositiveNumber(raw.leaseTermMonths),
+    rentEscalationPercent: toOptPositiveNumber(raw.rentEscalationPercent),
     ageOfProperty: toOptPositiveNumber(raw.ageOfProperty ?? raw.propertyAge),
     pricePerSqft: toOptPositiveNumber(raw.pricePerSqft ?? raw.price_per_sqft),
     negotiable: coerceBool(raw.negotiable, true),

@@ -12,7 +12,7 @@ import User from "../models/User.js";
  */
 
 // ── Enums mirrored from backend/models/Property.js ──────────────────────────
-const DEALS = ["Rent", "Sale"];
+const DEALS = ["Rent", "Lease", "Sale"];
 const PROPERTY_TYPES = [
   "Residential",
   "Commercial",
@@ -248,6 +248,8 @@ function extractPropertyPayload(req) {
   payload.securityDeposit = parseOptionalNumber(b.securityDeposit);
   payload.lockInMonths = parseOptionalNumber(b.lockInMonths);
   payload.noticePeriodDays = parseOptionalNumber(b.noticePeriodDays);
+  payload.leaseTermMonths = parseOptionalNumber(b.leaseTermMonths);
+  payload.rentEscalationPercent = parseOptionalNumber(b.rentEscalationPercent);
   payload.pricePerSqft = parseOptionalNumber(b.pricePerSqft);
   const negotiable = coerceBool(b.negotiable);
   if (negotiable !== undefined) payload.negotiable = negotiable;

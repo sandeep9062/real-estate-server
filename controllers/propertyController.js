@@ -207,6 +207,8 @@ const createProperty = asyncHandler(async (req, res) => {
     securityDeposit,
     lockInMonths,
     noticePeriodDays,
+    leaseTermMonths,
+    rentEscalationPercent,
     allowsSubletting,
     maxPersonsSharing,
     petsAllowed,
@@ -291,6 +293,8 @@ const createProperty = asyncHandler(async (req, res) => {
     lockInMonths: parseOptionalNumber(lockInMonths),
     securityDeposit: parseOptionalNumber(securityDeposit),
     noticePeriodDays: parseOptionalNumber(noticePeriodDays),
+    leaseTermMonths: parseOptionalNumber(leaseTermMonths),
+    rentEscalationPercent: parseOptionalNumber(rentEscalationPercent),
     allowsSubletting: allowsSublettingVal ?? false,
     // Person count is only stored when subletting/room-sharing is allowed.
     maxPersonsSharing:
@@ -730,6 +734,8 @@ const updateProperty = asyncHandler(async (req, res) => {
     securityDeposit,
     lockInMonths,
     noticePeriodDays,
+    leaseTermMonths,
+    rentEscalationPercent,
     allowsSubletting,
     maxPersonsSharing,
     petsAllowed,
@@ -848,6 +854,14 @@ const updateProperty = asyncHandler(async (req, res) => {
   if (noticePeriodDays !== undefined && noticePeriodDays !== "") {
     const n = parseOptionalNumber(noticePeriodDays);
     if (n !== undefined) property.noticePeriodDays = n;
+  }
+  if (leaseTermMonths !== undefined && leaseTermMonths !== "") {
+    const l = parseOptionalNumber(leaseTermMonths);
+    if (l !== undefined) property.leaseTermMonths = l;
+  }
+  if (rentEscalationPercent !== undefined && rentEscalationPercent !== "") {
+    const e = parseOptionalNumber(rentEscalationPercent);
+    if (e !== undefined) property.rentEscalationPercent = e;
   }
   if (allowsSubletting !== undefined && allowsSubletting !== "") {
     const sublet = coerceBool(allowsSubletting);

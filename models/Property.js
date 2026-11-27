@@ -36,7 +36,7 @@ const propertySchema = new mongoose.Schema(
     /** Rent = monthly rent; Sale = total asking price (INR). */
     deal: {
       type: String,
-      enum: ["Rent", "Sale"],
+      enum: ["Rent", "Lease", "Sale"],
       required: true,
       index: true,
     },
@@ -154,6 +154,11 @@ const propertySchema = new mongoose.Schema(
     tags: [{ type: String, trim: true }],
 
     price: { type: Number, min: 0, required: true, index: true },
+
+    /** Lease: total term in months (e.g. 36, 108). */
+    leaseTermMonths: { type: Number, min: 1 },
+    /** Lease: yearly rent escalation, in percent (e.g. 5 or 15). */
+    rentEscalationPercent: { type: Number, min: 0, max: 100 },
 
     /** Monthly — relevant for rent; optional for sale societies. */
     maintenanceCharge: {

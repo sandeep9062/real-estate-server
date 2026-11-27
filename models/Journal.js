@@ -20,17 +20,20 @@ const journalSchema = new mongoose.Schema(
     coverImageHeight: Number,
     readingTime: Number, // minutes
     wordCount: Number,
+
     author: {
       name: { type: String, default: "PropertyBulbul Editorial", trim: true },
       role: { type: String, trim: true },
       avatar: { type: String, trim: true },
     },
+
     targetCity: String,
     targetSector: String,
+
     // FIX: the admin form allows up to 120 chars for metaTitle, but the schema
     // capped it at 70, so any longer title failed validation on save.
     metaTitle: { type: String, trim: true, maxlength: 120 },
-    metaDescription: { type: String, trim: true, maxlength: 170 },
+    metaDescription: { type: String, trim: true, maxlength: 180 },
     keywords: [String],
     canonicalUrl: String,
     noIndex: { type: Boolean, default: false },

@@ -56,10 +56,10 @@ const enquirySchema = new mongoose.Schema(
         trim: true,
       },
     ],
-    /** Rent = tenant looking to rent; Sale = buyer looking to purchase. */
+    /** Rent = tenant looking to rent; Lease = lease enquiry; Sale = buyer looking to purchase. */
     deal: {
       type: String,
-      enum: ["Rent", "Sale"],
+      enum: ["Rent", "Lease", "Sale"],
       required: true,
       index: true,
     },
