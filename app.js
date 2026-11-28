@@ -33,6 +33,7 @@ import agentRoutes from "./routes/agentRoutes.js";
 import landlordRoutes from "./routes/landlordRoutes.js";
 import roommateRoutes from "./routes/roommateRoutes.js";
 import leadRoutes from "./routes/leadRoutes.js";
+import expertHelpRoutes from "./routes/expertHelpRoutes.js";
 
 import adminPropertyRoutes from "./routes/adminPropertyRoutes.js";
 
@@ -125,6 +126,7 @@ app.use("/api/agents", agentRoutes);
 app.use("/api/landlords", landlordRoutes);
 app.use("/api/v1/roommates", roommateRoutes);
 app.use("/api/leads", leadRoutes);
+app.use("/api/expert-help", expertHelpRoutes);
 
 app.use("/api/v1/contacts", contactRoutes);
 app.use("/api/bookings", bookingRoutes);
