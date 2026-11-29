@@ -5,8 +5,11 @@ import ExpertHelp, {
   MAX_LENGTH,
   SERVICE_IDS,
 } from "../models/ExpertHelp.js";
+import { createNotification } from "./notificationController.js";
+import User from "../models/User.js";
 
 /** Trimmed, length-capped string, or undefined for anything empty or not text. */
+
 const clean = (value, field) => {
   if (typeof value !== "string") return undefined;
   return value.trim().slice(0, MAX_LENGTH[field]).trim() || undefined;
@@ -86,6 +89,32 @@ export const createExpertHelp = asyncHandler(async (req, res) => {
     consentGiven: true,
   });
 
+  // Notify admins of the new lead (best-effort — never fail lead creation on this)
+  try {
+    const adminUsers = await User.find({ role: "admin" });
+    for (const admin of adminUsers) {
+      await createNotification({
+        userId: admin._id,
+        title: "New Expert Help Request",
+        message: `${fullName} (${phone}) requested expert help in ${city} for ${services.join(", ")}.`,
+        type: "info",
+        category: "expert-help",
+        priority: "medium",
+        metadata: {
+          leadId: lead._id,
+          fullName,
+          phone,
+          city,
+          services,
+          status: lead.status,
+        },
+        actionUrl: "/dashboard/expert-help",
+      });
+    }
+  } catch (notificationError) {
+    console.error("Error creating expert help notification:", notificationError);
+  }
+
   // Public endpoint: return only the reference id, not the stored personal data
   res.status(201).json({
     success: true,
@@ -121,12 +150,41 @@ export const updateExpertHelpStatus = asyncHandler(async (req, res) => {
     return badRequest(res, "Invalid status");
   }
 
+  const existing = await ExpertHelp.findById(id);
+  if (!existing) return notFound(res);
+  const oldStatus = existing.status;
+
   const lead = await ExpertHelp.findByIdAndUpdate(
     id,
     { status },
     { returnDocument: "after", runValidators: true },
   );
   if (!lead) return notFound(res);
+
+  // Notify admins of the status change (best-effort — never fail the update on this)
+  if (oldStatus !== status) {
+    try {
+      const adminUsers = await User.find({ role: "admin" });
+      for (const admin of adminUsers) {
+        await createNotification({
+          userId: admin._id,
+          title: "Expert Help Request Status Updated",
+          message: `Lead "${lead.fullName}" (${lead.city}) status changed from ${oldStatus} to ${status}.`,
+          type: status === "completed" ? "success" : status === "lost" ? "warning" : "info",
+          category: "expert-help",
+          priority: "medium",
+          metadata: {
+            leadId: lead._id,
+            oldStatus,
+            newStatus: status,
+          },
+          actionUrl: `/dashboard/expert-help/${lead._id}`,
+        });
+      }
+    } catch (notificationError) {
+      console.error("Error creating expert help status notification:", notificationError);
+    }
+  }
 
   res.json({ success: true, message: "Status updated", data: lead });
 });
