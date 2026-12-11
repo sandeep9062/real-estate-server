@@ -64,6 +64,7 @@ const allowedOrigins = [
   "https://dashboard.propertybulbul.com",
   "https://www.propertybulbul.com",
   "https://propertybulbul.com",
+  "https://propertybulbul.vercel.app",
   // Flutter mobile app origins (for API calls from mobile)
   "http://localhost:9000", // iOS simulator / web
   "http://10.0.2.2:9000", // Android emulator
