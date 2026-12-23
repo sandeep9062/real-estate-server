@@ -1,6 +1,8 @@
 import User from "../models/User.js";
 import Agent from "../models/Agent.js";
 import Landlord from "../models/Landlord.js";
+import Plan from "../models/Plan.js";
+import Subscription from "../models/Subscription.js";
 import { OAuth2Client } from "google-auth-library";
 import {
   generateAccessToken,
@@ -86,6 +88,14 @@ export const registerUser = async (userData, userAgent, ipAddress) => {
     throw err;
   }
 
+  // Assign a free plan if one was selected on the pricing page.
+  // Paid plans are NEVER activated here — they require verified payment.
+  if (userData.planId) {
+    await assignFreePlan(user._id, userData.planId).catch((err) =>
+      console.warn("Free plan assignment skipped:", err.message)
+    );
+  }
+
   // Generate tokens
   const accessToken = generateAccessToken(user);
   const rawRefreshToken = generateRefreshToken();
@@ -106,6 +116,38 @@ export const registerUser = async (userData, userAgent, ipAddress) => {
     accessToken,
     refreshToken: rawRefreshToken,
   };
+};
+
+/**
+ * Assign a free plan to a newly registered user.
+ * Only plans with price === 0 are assignable. Paid plans require verified
+ * payment via the Razorpay flow, so a manipulated URL cannot activate a
+ * paid plan for free.
+ */
+const assignFreePlan = async (userId, planId) => {
+  const plan = await Plan.findById(planId);
+  if (!plan) throw new Error("Plan not found");
+  if (plan.price !== 0) throw new Error("Paid plans require payment");
+
+  const now = new Date();
+  let endDate = null;
+  if (plan.period === "month") endDate = new Date(now.setMonth(now.getMonth() + 1));
+  else if (plan.period === "year") endDate = new Date(now.setFullYear(now.getFullYear() + 1));
+  else if (plan.period === "week") endDate = new Date(now.setDate(now.getDate() + 7));
+  else if (plan.period === "day") endDate = new Date(now.setDate(now.getDate() + 1));
+
+  await Subscription.create({
+    name: plan.name,
+    price: plan.price,
+    currency: "INR",
+    frequency: plan.period === "month" ? "monthly" : plan.period === "year" ? "yearly" : plan.period,
+    category: plan.category,
+    paymentMethod: "free",
+    status: "active",
+    startDate: now,
+    renewalDate: endDate || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+    user: userId,
+  });
 };
 
 /**

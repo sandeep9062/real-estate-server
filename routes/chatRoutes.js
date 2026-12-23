@@ -1,5 +1,6 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
+import { ipKeyGenerator } from "express-rate-limit";
 import { chat, getChatLeads, deleteChatLead } from "../controllers/chatController.js";
 import {
   optionalAuth,
@@ -19,7 +20,7 @@ const chatLimiter = rateLimit({
   max: 30, // 30 requests per window per key
   keyGenerator: (req) => {
     if (req.user && req.user._id) return `user:${req.user._id}`;
-    return `ip:${req.ip}`;
+    return ipKeyGenerator(req);
   },
   message: {
     success: false,

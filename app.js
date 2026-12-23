@@ -8,6 +8,7 @@ import cron from "node-cron";
 import PingLog from "./models/PingLog.js";
 import Property from "./models/Property.js";
 import { processSavedSearchAlerts } from "./utils/processSavedSearchAlerts.js";
+import { webhook } from "./controllers/paymentController.js";
 import authRoutes from "./auth/auth.routes.js";
 import authLegacyRoutes from "./routes/authRoutes.js";
 import siteSettingsRoutes from "./routes/siteSettingsRoutes.js";
@@ -18,6 +19,7 @@ import userRoutes from "./routes/userRoutes.js";
 import contactRoutes from "./routes/contactRoutes.js";
 import bookingRoutes from "./routes/bookingRoutes.js";
 import chatRoutes from "./routes/chatRoutes.js";
+import paymentRoutes from "./routes/paymentRoutes.js";
 import chatbotRouter from "./routes/chatbotRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
@@ -26,7 +28,6 @@ import subscriptionRouter from "./routes/subscription.routes.js";
 import workflowRouter from "./routes/workflow.routes.js";
 import savedSearchRoutes from "./routes/savedSearchRoutes.js";
 import visitReviewRoutes from "./routes/visitReviewRoutes.js";
-
 import developerRoutes from "./routes/developerRoutes.js";
 import projectRoutes from "./routes/projectRoutes.js";
 import journalRoutes from "./routes/journalRoutes.js";
@@ -35,7 +36,7 @@ import landlordRoutes from "./routes/landlordRoutes.js";
 import roommateRoutes from "./routes/roommateRoutes.js";
 import leadRoutes from "./routes/leadRoutes.js";
 import expertHelpRoutes from "./routes/expertHelpRoutes.js";
-
+import planRoutes from "./routes/planRoutes.js";
 import adminPropertyRoutes from "./routes/adminPropertyRoutes.js";
 
 //import migrationRoutes from "./routes/migration.js";
@@ -48,14 +49,21 @@ const app = express();
 const PORT = process.env.PORT || 9000;
 const PDF_SERVICE_URL =
   process.env.PDF_SERVICE_URL || "https://real-estate-pdf-service.onrender.com";
+const isProduction = process.env.NODE_ENV === "production";
+
+// Trust first proxy (Render uses a proxy layer)
+app.set("trust proxy", 1);
+
+// Razorpay webhook needs the raw body, so it must come BEFORE express.json()
+app.post(
+  "/api/v1/payment/webhook",
+  express.raw({ type: "application/json" }),
+  webhook,
+);
 
 // ==========================================
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-// Trust first proxy (Render uses a proxy layer)
-// Setting to 1 is more secure than true as it only trusts the first proxy
-app.set("trust proxy", 1);
-
 app.use(cookieParser());
 
 const allowedOrigins = [
@@ -70,26 +78,29 @@ const allowedOrigins = [
   "http://localhost:9000", // iOS simulator / web
   "http://10.0.2.2:9000", // Android emulator
   // Flutter web development ports
-  "http://localhost:53105", // Flutter web (current port from error)
-  // Add production frontend URL from environment variable
+  "http://localhost:53105",
+  // From environment variables
   process.env.FRONTEND_URL,
   process.env.SERVER_URL,
-].filter(Boolean); // Remove any undefined values
+].filter(Boolean);
+
+const isLocalOrigin = (origin) =>
+  origin.startsWith("http://localhost:") ||
+  origin.startsWith("http://127.0.0.1:");
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow all localhost origins for development
       if (
         !origin ||
-        allowedOrigins.indexOf(origin) !== -1 ||
-        origin.startsWith("http://localhost:") ||
-        origin.startsWith("http://127.0.0.1:")
+        allowedOrigins.includes(origin) ||
+        (!isProduction && isLocalOrigin(origin))
       ) {
-        callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
+        return callback(null, true);
       }
+      const error = new Error("Not allowed by CORS");
+      error.status = 403;
+      callback(error);
     },
     credentials: true,
   }),
@@ -112,12 +123,11 @@ app.get("/api/ping", (req, res) => {
 });
 
 // API routes
-
 app.use("/api/users", userRoutes);
 app.use("/api/v1/website-images", websiteImageRoutes);
 app.use("/api/v1/site-settings", siteSettingsRoutes);
 app.use("/api/auth", authRoutes);
-app.use("/api/auth", authLegacyRoutes); // Legacy routes for forgot-password, reset-password, profile, change-password
+app.use("/api/auth", authLegacyRoutes); // forgot/reset password, profile, change-password
 app.use("/api/v1/enquiry", enquiryRoutes);
 app.use("/api/properties", propertyRoutes);
 app.use("/api/admin/properties", adminPropertyRoutes);
@@ -129,7 +139,8 @@ app.use("/api/landlords", landlordRoutes);
 app.use("/api/v1/roommates", roommateRoutes);
 app.use("/api/leads", leadRoutes);
 app.use("/api/expert-help", expertHelpRoutes);
-
+app.use("/api/v1/plans", planRoutes);
+app.use("/api/v1/payment", paymentRoutes);
 app.use("/api/v1/contacts", contactRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/chat", chatRoutes);
@@ -141,51 +152,44 @@ app.use("/api/v1/subscription", subscriptionRouter);
 app.use("/api/v1/workflows", workflowRouter);
 
 // Developer and Project routes
-
 app.use("/api/v1/developers", developerRoutes);
 app.use("/api/v1/projects", projectRoutes);
 
-// extra routes for seeding and migration (not under /api to avoid accidental calls in production)
-
-// Uncomment these lines to enable seeding and migration routes
-
+// Uncomment to enable seeding and migration routes
 //app.use("/api", migrationRoutes);
 
-// Error handling middleware
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({ message: "Route not found" });
+});
+
+// Error handling middleware (must be last)
 app.use((err, req, res, next) => {
   console.error(err.stack);
+  if (res.headersSent) return next(err);
 
-  // Handle validation errors
   if (err.name === "ValidationError") {
     return res.status(400).json({
       message: "Validation Error",
       details: Object.values(err.errors).map((e) => e.message),
     });
   }
-
-  // Handle JWT errors
   if (err.name === "JsonWebTokenError") {
-    return res.status(401).json({
-      message: "Invalid token",
-    });
+    return res.status(401).json({ message: "Invalid token" });
   }
-
   if (err.name === "TokenExpiredError") {
-    return res.status(401).json({
-      message: "Token expired",
-    });
+    return res.status(401).json({ message: "Token expired" });
   }
-
-  // Handle multer errors
   if (err.code === "LIMIT_FILE_SIZE") {
-    return res.status(400).json({
-      message: "File too large",
-    });
+    return res.status(400).json({ message: "File too large" });
   }
 
-  // Default error
   const status = err.status || 500;
-  const message = err.message || "Internal Server Error";
+  // Do not expose internal error details in production
+  const message =
+    status >= 500 && isProduction
+      ? "Internal Server Error"
+      : err.message || "Internal Server Error";
 
   res.status(status).json({
     message,
@@ -193,125 +197,93 @@ app.use((err, req, res, next) => {
   });
 });
 
-// 404 handler
-app.use((req, res) => {
-  res.status(404).json({
-    message: "Route not found",
-  });
-});
+// ==========================================
+// Cron jobs
+const SERVER_URL = process.env.SERVER_URL || `http://localhost:${PORT}`;
+
+const keepAlive = async () => {
+  const startTime = Date.now();
+  const pingTime = new Date();
+  let log;
+
+  try {
+    const response = await fetch(`${SERVER_URL}/api/ping`);
+    const data = await response.json();
+    log = {
+      status: "success",
+      message: data.message,
+      statusCode: response.status,
+    };
+  } catch (error) {
+    log = { status: "failed", message: error.message, statusCode: null };
+    console.error("❌ Ping cron failed:", error.message);
+  }
+  const responseTime = Date.now() - startTime;
+
+  try {
+    await fetch(`${PDF_SERVICE_URL}/ping`);
+  } catch (err) {
+    console.error("❌ PDF Service ping failed:", err.message);
+  }
+
+  try {
+    await PingLog.create({
+      ...log,
+      pingTime,
+      responseTime,
+      serverUrl: SERVER_URL,
+    });
+
+    // Every 30 minutes, delete logs older than 24 hours
+    if (pingTime.getMinutes() % 30 === 0) {
+      const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      await PingLog.deleteMany({ pingTime: { $lt: oneDayAgo } });
+    }
+  } catch (err) {
+    console.error("❌ Ping log failed:", err.message);
+  }
+};
+
+const rotateFeaturedProperties = async () => {
+  try {
+    const picked = await Property.aggregate([
+      { $match: { status: "Active" } },
+      { $sample: { size: 10 } },
+    ]);
+    if (picked.length === 0) return;
+
+    const ids = picked.map((p) => p._id);
+    // Feature the new ones first, so the list is never empty
+    await Property.updateMany({ _id: { $in: ids } }, { isFeatured: true });
+    await Property.updateMany(
+      { _id: { $nin: ids }, isFeatured: true },
+      { isFeatured: false },
+    );
+    console.log(`🎲 Featured: ${picked.map((p) => p.title).join(", ")}`);
+  } catch (err) {
+    console.error("❌ Rotation failed:", err.message);
+  }
+};
+
+const sendSavedSearchAlerts = async () => {
+  try {
+    const r = await processSavedSearchAlerts();
+    if (r.notified > 0) {
+      console.log(
+        `🔔 Saved search alerts: ${r.notified} notification batch(es); ${r.processed} searches checked`,
+      );
+    }
+  } catch (err) {
+    console.error("❌ Saved search alerts failed:", err.message);
+  }
+};
 
 // Start server
 app.listen(PORT, () => {
   console.log(`✅ Server Running at http://localhost:${PORT}`);
 
-  // Setup cron job to ping the server every 2 minutes to keep it awake
-  const SERVER_URL = process.env.SERVER_URL || `http://localhost:${PORT}`;
-
-  cron.schedule("*/2 * * * *", async () => {
-    const startTime = Date.now();
-    const pingTime = new Date();
-
-    try {
-      const response = await fetch(`${SERVER_URL}/api/ping`);
-      const responseTime = Date.now() - startTime;
-      const data = await response.json();
-
-      // 2. NEW: Ping PDF Service to keep it awake
-      try {
-        await fetch(`${PDF_SERVICE_URL}/ping`);
-        console.log(`🔄 [${pingTime.toISOString()}] PDF Service kept awake.`);
-      } catch (pdfErr) {
-        console.error(`❌ PDF Service Ping failed:`, pdfErr.message);
-      }
-
-      // Save successful ping log to database
-      const pingLog = new PingLog({
-        pingTime,
-        status: "success",
-        responseTime,
-        message: data.message,
-        serverUrl: SERVER_URL,
-        statusCode: response.status,
-      });
-      await pingLog.save();
-
-      console.log(
-        `🔄 [${pingTime.toISOString()}] Ping cron: ${data.message} (${responseTime}ms)`,
-      );
-
-      // NEW: Every 30th ping (roughly once an hour), delete logs older than 24 hours
-      if (new Date().getMinutes() % 30 === 0) {
-        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-        await PingLog.deleteMany({ pingTime: { $lt: oneDayAgo } });
-        console.log("🧹 Cleaned up old ping logs to save space.");
-      }
-
-      // NEW: Featured Property Rotator (Runs at the start of every hour)
-      if (pingTime.getMinutes() === 0) {
-        try {
-          console.log("🎲 Rotating Featured Properties...");
-
-          // 1. Reset all currently featured properties to false
-          await Property.updateMany(
-            { isFeatured: true },
-            { isFeatured: false },
-          );
-
-          // 2. Pick 10 random properties to feature
-          // Note: .aggregate is better for random sampling than .find
-          const randomProperties = await Property.aggregate([
-            { $match: { status: "Active" } }, // Only feature active listings
-            { $sample: { size: 10 } },
-          ]);
-
-          // 3. Mark the selected ones as featured
-          const ids = randomProperties.map((p) => p._id);
-          await Property.updateMany(
-            { _id: { $in: ids } },
-            { isFeatured: true },
-          );
-
-          console.log(
-            `Successfully featured: ${randomProperties.map((p) => p.title).join(", ")}`,
-          );
-        } catch (err) {
-          console.error("❌ Rotation failed:", err.message);
-        }
-      }
-    } catch (error) {
-      const responseTime = Date.now() - startTime;
-
-      // Save failed ping log to database
-      const pingLog = new PingLog({
-        pingTime,
-        status: "failed",
-        responseTime,
-        message: error.message,
-        serverUrl: SERVER_URL,
-        statusCode: null,
-      });
-      await pingLog.save();
-
-      console.error(
-        `❌ [${pingTime.toISOString()}] Ping cron failed:`,
-        error.message,
-      );
-    }
-  });
-
-  console.log(`⏰ Ping cron job scheduled to run every 2 minutes`);
-
-  cron.schedule("*/15 * * * *", async () => {
-    try {
-      const r = await processSavedSearchAlerts();
-      if (r.notified > 0) {
-        console.log(
-          `🔔 Saved search alerts: ${r.notified} notification batch(es); ${r.processed} searches checked`,
-        );
-      }
-    } catch (err) {
-      console.error("❌ Saved search alerts failed:", err.message);
-    }
-  });
-  console.log(`⏰ Saved-search alert job scheduled every 15 minutes`);
+  cron.schedule("*/2 * * * *", keepAlive);
+  cron.schedule("0 * * * *", rotateFeaturedProperties);
+  cron.schedule("*/15 * * * *", sendSavedSearchAlerts);
+  console.log("⏰ Cron jobs scheduled");
 });
